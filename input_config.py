@@ -14,14 +14,20 @@ COMPETITOR_MASTER_LIST = [
         "url": "https://checkmarx.com/",
         "service_type": "sast"
     },
-    {
-        "name": "Snyk Docs – Resource Page",
-        "url": "https://snyk.io/resource-library/",
-        "service_type": "edge_case_subpage"
+   {
+    "name": "Snyk (Homepage)",
+    "url": "https://snyk.io/",
+    "service_type": "security_scanner"
     },
     {
-        "name": "Example Security Page",
-        "url": "https://example.com/security",
-        "service_type": "edge_case_empty"
+    "name": "Tenable (Homepage)",
+    "url": "https://www.tenable.com/",
+    "service_type": "real_security_vendor"
+    },
+    {
+    "name": "Forbidden Test URL",
+    "url": "https://mend.io/wp-admin/",
+    "service_type": "edge_case_forbidden"
     }
+
 ]
