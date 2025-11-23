@@ -28,6 +28,12 @@ COMPETITOR_MASTER_LIST = [
     "name": "Forbidden Test URL",
     "url": "https://mend.io/wp-admin/",
     "service_type": "edge_case_forbidden"
+    },
+    {
+    "name": "Chase Checking Forbidden",
+    "url": "https://www.chase.com/online/Checking/",
+    "service_type": "edge_case_forbidden"
     }
+
 
 ]

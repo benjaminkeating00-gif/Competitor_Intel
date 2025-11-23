@@ -10,3 +10,6 @@ class CompetitorIntel(BaseModel):
     source_url: str = Field(description="The source URL used for extraction.")
     latest_news_summary: str = Field(description="A concise, 1-2 sentence summary of the latest news retrieved.")
     latest_news_links: list[str] = Field(description="A list of 3 URLs for the top news articles.")
+
+
+
