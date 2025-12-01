@@ -7,3 +7,6 @@ __pycache__/
 
 # Output folder
 output/
+
+# Sensitive competitor data
+input_config.py
