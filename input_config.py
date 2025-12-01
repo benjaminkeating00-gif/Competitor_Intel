@@ -1,39 +1,21 @@
 COMPETITOR_MASTER_LIST = [
-    {
-        "name": "Mend.io",
-        "url": "https://www.mend.io/",
-        "service_type": "sca"
-    },
-    {
-        "name": "Veracode",
-        "url": "https://www.veracode.com/",
-        "service_type": "application_security"
-    },
-    {
-        "name": "Checkmarx",
-        "url": "https://checkmarx.com/",
-        "service_type": "sast"
-    },
-   {
-    "name": "Snyk (Homepage)",
-    "url": "https://snyk.io/",
-    "service_type": "security_scanner"
-    },
-    {
-    "name": "Tenable (Homepage)",
-    "url": "https://www.tenable.com/",
-    "service_type": "real_security_vendor"
-    },
-    {
-    "name": "Forbidden Test URL",
-    "url": "https://mend.io/wp-admin/",
-    "service_type": "edge_case_forbidden"
-    },
-    {
-    "name": "Chase Checking Forbidden",
-    "url": "https://www.chase.com/online/Checking/",
-    "service_type": "edge_case_forbidden"
-    }
-
-
+    {"name": "Snyk", "url": "https://snyk.io/", "service_type": "appsec_platform"},
+    {"name": "Mend.io", "url": "https://www.mend.io/", "service_type": "sca"},
+    {"name": "Veracode", "url": "https://www.veracode.com/", "service_type": "application_security"},
+    {"name": "Checkmarx", "url": "https://checkmarx.com/", "service_type": "sast"},
+    {"name": "Tenable", "url": "https://www.tenable.com/", "service_type": "vulnerability_management"},
+    {"name": "Aqua Security", "url": "https://www.aquasec.com/", "service_type": "cloud_native_security"},
+    {"name": "JFrog (Xray)", "url": "https://jfrog.com/", "service_type": "sca_supply_chain"},
+    {"name": "SonarSource", "url": "https://www.sonarsource.com/", "service_type": "code_quality_security"},
+    {"name": "GitLab Security", "url": "https://about.gitlab.com/", "service_type": "devsecops_platform"},
+    {"name": "GitHub Advanced Security", "url": "https://github.com/features/security", "service_type": "code_security"},
+    {"name": "Palo Alto Prisma Cloud", "url": "https://www.paloaltonetworks.com/", "service_type": "cloud_security"},
+    {"name": "Trend Micro Cloud One", "url": "https://www.trendmicro.com/", "service_type": "cloud_security"},
+    {"name": "Cycode", "url": "https://cycode.com/", "service_type": "devsecops_platform"},
+    {"name": "ArmorCode", "url": "https://www.armorcode.com/", "service_type": "appsec_governance"},
+    {"name": "Ox Security", "url": "https://www.ox.security/", "service_type": "supply_chain_security"},
+    {"name": "Kondukto", "url": "https://kondukto.io/", "service_type": "devsecops_orchestration"},
+    {"name": "Semgrep", "url": "https://semgrep.dev/", "service_type": "sast_modern"},
+    {"name": "FOSSA", "url": "https://fossa.com/", "service_type": "sca"},
+    {"name": "Anchore", "url": "https://anchore.com/", "service_type": "container_security"}
 ]
