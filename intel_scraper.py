@@ -19,8 +19,7 @@ model = genai.GenerativeModel('gemini-2.5-flash')
 
 min_text_length = 500
 max_text_length = 32000
-BOT_USER_AGENT = "CompetitorIntelBot/1.0"
-BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+USER_AGENT = os.getenv("SCRAPER_USER_AGENT", "CompetitorIntelBot/1.0")
 
 
 class PageScrapeResult(BaseModel):
@@ -31,7 +30,6 @@ class PageScrapeResult(BaseModel):
     text: str
     source_url: str
     reason: str
-
 
 def clean_html_to_text(html_content):
 
@@ -57,11 +55,11 @@ def robot_checker(url):
     robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
 
     try:
-        resp = requests.get(robots_url, headers={"User-Agent": BROWSER_USER_AGENT}, timeout=10)
+        resp = requests.get(robots_url, headers={"User-Agent": USER_AGENT}, timeout=10)
         if resp.status_code == 200:
             rp = urllib.robotparser.RobotFileParser()
             rp.parse(resp.text.splitlines())
-            return rp.can_fetch(BOT_USER_AGENT, url)
+            return rp.can_fetch(USER_AGENT, url)
     except Exception:
         pass
 
@@ -78,12 +76,17 @@ def get_a_tags(url):
 
     '''Scrapes all links from a page, returns list of (anchor_text, url) tuples.'''
 
-    resp = requests.get(url, headers={"User-Agent": BROWSER_USER_AGENT}, timeout=10)
+    resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=10)
+    print(f"    HTTP Status: {resp.status_code}")
+
     if resp.status_code == 200:
         soup = BeautifulSoup(resp.text, 'html.parser')
+        all_anchors = soup.find_all('a', href=True)
+        print(f"    Total <a> tags found: {len(all_anchors)}")
+
         base = get_base_domain(url)
         links = []
-        for a in soup.find_all('a', href=True):
+        for a in all_anchors:
             href = a.get('href')
             if not href or not isinstance(href, str):
                 continue
@@ -94,9 +97,12 @@ def get_a_tags(url):
                 links.append((anchor_text, base + href))
             elif href.startswith('http'):
                 links.append((anchor_text, href))
-        return links
-    return []
 
+        print(f"    Links with anchor text: {len(links)}")
+        return links
+
+    print(f"    Failed to fetch page!")
+    return []
 
 def filter_links_with_ai(links, competitor_name, service_type):
 
@@ -163,7 +169,6 @@ List of URLs:
 
     return filtered
 
-
 def scrape_features(url, competitor_name, service_type):
 
     '''Scrapes URL, checks robots.txt, returns PageScrapeResult.'''
@@ -178,7 +183,7 @@ def scrape_features(url, competitor_name, service_type):
         )
 
     try:
-        resp = requests.get(url, headers={"User-Agent": BROWSER_USER_AGENT}, timeout=10)
+        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=10)
         if resp.status_code == 200:
             clean_text = clean_html_to_text(resp.text)
             if len(clean_text) < min_text_length:
@@ -222,18 +227,36 @@ def scrape_all_feature_pages(competitor):
 
     # Get all links from homepage
     links = get_a_tags(url)
+    print(f"  Found {len(links)} total links from homepage")
+
+    if not links:
+        print(f"  WARNING: No links found on homepage!")
+        return [], 0
 
     # Filter to best product pages with AI
     filtered_links = filter_links_with_ai(links, name, service_type)
+    print(f"  AI filtered to {len(filtered_links)} links")
 
     # Scrape each filtered URL and collect successful results
     successful_pages = []
+    failed_pages = []
     for _, page_url in filtered_links:
         result = scrape_features(page_url, name, service_type)
         if result.ok:
             successful_pages.append(result)
+        else:
+            failed_pages.append((page_url, result.reason))
+
+    if failed_pages:
+        print(f"  Failed to scrape {len(failed_pages)} pages:")
+        for url, reason in failed_pages:
+            print(f"    - {url}: {reason}")
 
     return successful_pages, len(filtered_links)
+
+def get_latest_news(base_url, competitor_name):
+    pass
+
 
 
 def main():
@@ -243,7 +266,7 @@ def main():
     print("Competitor Intel Scraper - Test")
     print("=" * 40)
 
-    for competitor in COMPETITOR_MASTER_LIST[0:2]:
+    for competitor in COMPETITOR_MASTER_LIST:
         print(f"\n{competitor['name']} ({competitor['service_type']})")
         print("-" * 40)
 
