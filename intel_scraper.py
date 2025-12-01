@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 import google.generativeai as genai
 import requests
 from bs4 import BeautifulSoup
+from pydantic import BaseModel
 
 from input_config import COMPETITOR_MASTER_LIST
 from data_models import CompetitorIntel
@@ -20,6 +21,16 @@ min_text_length = 500
 max_text_length = 32000
 BOT_USER_AGENT = "CompetitorIntelBot/1.0"
 BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+
+
+class PageScrapeResult(BaseModel):
+
+    '''Result from scraping a single page.'''
+
+    ok: bool
+    text: str
+    source_url: str
+    reason: str
 
 
 def clean_html_to_text(html_content):
@@ -65,7 +76,7 @@ def get_base_domain(url):
 
 def get_a_tags(url):
 
-    '''Scrapes all links from a page, returns list of URLs.'''
+    '''Scrapes all links from a page, returns list of (anchor_text, url) tuples.'''
 
     resp = requests.get(url, headers={"User-Agent": BROWSER_USER_AGENT}, timeout=10)
     if resp.status_code == 200:
@@ -76,19 +87,22 @@ def get_a_tags(url):
             href = a.get('href')
             if not href or not isinstance(href, str):
                 continue
+            anchor_text = a.get_text(strip=True)
+            if not anchor_text:
+                continue
             if href.startswith('/'):
-                links.append(base + href)
+                links.append((anchor_text, base + href))
             elif href.startswith('http'):
-                links.append(href)
+                links.append((anchor_text, href))
         return links
     return []
 
 
 def filter_links_with_ai(links, competitor_name, service_type):
 
-    '''Uses AI to filter links down to best product pages.'''
+    '''Uses AI to filter links down to best product pages. Takes list of (anchor_text, url) tuples.'''
 
-    prompt =  prompt = f"""
+    prompt = f"""
 You are helping me choose which URLs to scrape for competitor "{competitor_name}"
 for the service type "{service_type}".
 
@@ -129,7 +143,11 @@ Return ONLY the chosen URLs, one per line. No bullets, no numbering, no extra te
 
 List of URLs:
 """
-    prompt += "\n".join(links)
+    # Format as [Anchor Text] URL
+    url_lookup = {}
+    for anchor_text, url in links:
+        prompt += f"\n[{anchor_text}] {url}"
+        url_lookup[url] = (anchor_text, url)
 
     response = model.generate_content(prompt)
     result_text = response.text
@@ -137,71 +155,105 @@ List of URLs:
     filtered = []
     for line in result_text.split('\n'):
         line = line.strip()
-        if line.startswith('http') and line in links:
-            filtered.append(line)
+        if line.startswith('http'):
+            # Extract just the URL part
+            url = line.split()[0] if ' ' in line else line
+            if url in url_lookup:
+                filtered.append(url_lookup[url])
 
     return filtered
 
 
 def scrape_features(url, competitor_name, service_type):
 
-    '''Scrapes URL, checks robots.txt, returns cleaned text.'''
+    '''Scrapes URL, checks robots.txt, returns PageScrapeResult.'''
+
 
     if not robot_checker(url):
-        print(f"Access to {url} is disallowed by robots.txt.")
-        return None
+        return PageScrapeResult(
+            ok=False,
+            text="",
+            source_url=url,
+            reason="robots.txt blocked"
+        )
 
     try:
         resp = requests.get(url, headers={"User-Agent": BROWSER_USER_AGENT}, timeout=10)
         if resp.status_code == 200:
             clean_text = clean_html_to_text(resp.text)
             if len(clean_text) < min_text_length:
-                print(f"Insufficient text length from {url}.")
-                return None
+                return PageScrapeResult(
+                    ok=False,
+                    text="",
+                    source_url=url,
+                    reason="insufficient text length"
+                )
 
-            
-            return (clean_text,url)
+            return PageScrapeResult(
+                ok=True,
+                text=clean_text,
+                source_url=url,
+                reason="success"
+            )
+        else:
+            return PageScrapeResult(
+                ok=False,
+                text="",
+                source_url=url,
+                reason=f"HTTP {resp.status_code}"
+            )
 
     except Exception as e:
-        print(f"Error scraping {url}: {e}")
+        return PageScrapeResult(
+            ok=False,
+            text="",
+            source_url=url,
+            reason=str(e)
+        )
 
-    return None
+def scrape_all_feature_pages(competitor):
+
+    '''Wrapper that scrapes multiple filtered pages for a competitor.'''
+
+
+    name = competitor["name"]
+    url = competitor["url"]
+    service_type = competitor["service_type"]
+
+    # Get all links from homepage
+    links = get_a_tags(url)
+
+    # Filter to best product pages with AI
+    filtered_links = filter_links_with_ai(links, name, service_type)
+
+    # Scrape each filtered URL and collect successful results
+    successful_pages = []
+    for _, page_url in filtered_links:
+        result = scrape_features(page_url, name, service_type)
+        if result.ok:
+            successful_pages.append(result)
+
+    return successful_pages, len(filtered_links)
+
 
 def main():
 
-    '''Test function: scrapes competitor links.'''
+    '''Test function: scrapes all feature pages for competitors.'''
 
-    print("Competitor Intel Scraper - Wiring Test")
+    print("Competitor Intel Scraper - Test")
     print("=" * 40)
 
-    print(f"Total competitors: {len(COMPETITOR_MASTER_LIST)}")
+    for competitor in COMPETITOR_MASTER_LIST[0:2]:
+        print(f"\n{competitor['name']} ({competitor['service_type']})")
+        print("-" * 40)
 
-    for competitor in COMPETITOR_MASTER_LIST[0:3]:
-        name = competitor["name"]
-        url = competitor["url"]
+        pages, total = scrape_all_feature_pages(competitor)
+        print(f"Successfully scraped {len(pages)}/{total} pages:\n")
 
-        print(f"\n{name}")
-        print("-" * 30)
-
-        links = get_a_tags(url)
-        print(f"  Links found: {len(links)}")
-
-
-    for competitor in COMPETITOR_MASTER_LIST[0:]:
-        print(f"\n\nTesting filter_links_with_ai on {competitor['name']}...")
-        links = get_a_tags(competitor["url"])
-        filtered = filter_links_with_ai(links, competitor["name"], competitor["service_type"])
-        print(f"  Filtered to {len(filtered)} links:")
-        for link in filtered:
-            print(f"    {link}")
-
-    for competitor in COMPETITOR_MASTER_LIST[0:]:
-        print(f"\n\nTesting scrape_features on {competitor['name']}...")
-        clean_text = scrape_features(competitor["url"], competitor["name"], competitor["service_type"])
-        if clean_text:
-            print(f"Success! Text preview:\n{clean_text[0][0:100]}...")
-        else:
-            print("Failed to scrape.")
+        for page in pages:
+            print(f"  URL: {page.source_url}")
+            print(f"  Text preview: {page.text[:100]}...")
+            print()
 
 
 
