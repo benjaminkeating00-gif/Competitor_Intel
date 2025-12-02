@@ -1,6 +1,7 @@
 import os
 import urllib.robotparser
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
+from click import prompt
 from dotenv import load_dotenv
 import google.generativeai as genai
 import requests
@@ -8,6 +9,7 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel
 
 from input_config import COMPETITOR_MASTER_LIST
+from input_config import NEWS_ENDPOINTS
 from data_models import CompetitorIntel
 
 # Load environment variables
@@ -21,13 +23,24 @@ min_text_length = 500
 max_text_length = 32000
 USER_AGENT = os.getenv("SCRAPER_USER_AGENT", "CompetitorIntelBot/1.0")
 
-
 class PageScrapeResult(BaseModel):
-
-    '''Result from scraping a single page.'''
 
     ok: bool
     text: str
+    source_url: str
+    reason: str
+
+
+class NewsArticle(BaseModel):
+
+    headline: str
+    url: str
+
+
+class NewsResult(BaseModel):
+
+    ok: bool
+    items: list[NewsArticle]
     source_url: str
     reason: str
 
@@ -169,6 +182,51 @@ List of URLs:
 
     return filtered
 
+
+def filter_articles_with_ai(html_content, competitor_name, news_url):
+    '''Uses AI to extract up to 3 news articles (headline + url) from the news HTML.'''
+
+    html_snippet = html_content[:max_text_length]
+
+    prompt = f"""
+You are looking at the HTML source of the NEWS/PRESS page for {competitor_name} at {news_url}.
+
+From this HTML, identify up to 3 real news/press/blog articles about {competitor_name}.
+For each article, output ONE line in this exact format:
+
+HEADLINE ||| URL
+
+Rules:
+    
+HTML:
+```html
+{html_snippet}
+"""
+
+    response = model.generate_content(prompt)
+    result_text = response.text or ""
+    articles: list[NewsArticle] = []
+
+    for line in result_text.splitlines():
+        line = line.strip()
+        if "|||" not in line:
+            continue
+
+        headline, url = line.split("|||", 1)
+        headline = headline.strip()
+        url = url.strip()
+        if not headline or not url:
+            continue
+        articles.append(NewsArticle(headline=headline, url=url))
+
+        if len(articles) >= 3:
+            break
+
+    return articles
+                    
+
+
+
 def scrape_features(url, competitor_name, service_type):
 
     '''Scrapes URL, checks robots.txt, returns PageScrapeResult.'''
@@ -254,9 +312,60 @@ def scrape_all_feature_pages(competitor):
 
     return successful_pages, len(filtered_links)
 
-def get_latest_news(base_url, competitor_name):
-    pass
+def get_latest_news(competitor):
 
+    '''Fetches and parses the news page for a competitor.'''
+
+    competitor_name = competitor["name"]
+
+    # Look up news URL
+    if competitor_name not in NEWS_ENDPOINTS:
+        return NewsResult(
+            ok=False,
+            items=[],
+            source_url="",
+            reason="No news endpoint configured"
+        )
+
+    news_url = NEWS_ENDPOINTS[competitor_name]
+
+    # Check robots.txt
+    if not robot_checker(news_url):
+        return NewsResult(
+            ok=False,
+            items=[],
+            source_url=news_url,
+            reason="robots.txt blocked"
+        )
+
+    # Fetch the news page
+    try:
+        resp = requests.get(news_url, headers={"User-Agent": USER_AGENT}, timeout=10)
+        if resp.status_code != 200:
+            return NewsResult(
+                ok=False,
+                items=[],
+                source_url=news_url,
+                reason=f"HTTP {resp.status_code}"
+            )
+
+        # Extract articles using AI
+        articles = filter_articles_with_ai(resp.text, competitor_name, news_url)
+
+        return NewsResult(
+            ok=True,
+            items=articles,
+            source_url=news_url,
+            reason="success"
+        )
+
+    except Exception as e:
+        return NewsResult(
+            ok=False,
+            items=[],
+            source_url=news_url,
+            reason=str(e)
+        )
 
 
 def main():
@@ -266,7 +375,7 @@ def main():
     print("Competitor Intel Scraper - Test")
     print("=" * 40)
 
-    for competitor in COMPETITOR_MASTER_LIST:
+    for competitor in COMPETITOR_MASTER_LIST[0:2]:
         print(f"\n{competitor['name']} ({competitor['service_type']})")
         print("-" * 40)
 
@@ -277,6 +386,18 @@ def main():
             print(f"  URL: {page.source_url}")
             print(f"  Text preview: {page.text[:100]}...")
             print()
+
+        # Test news scraping
+        print(f"\nFetching latest news for {competitor['name']}...")
+        news_result = get_latest_news(competitor)
+        if news_result.ok:
+            print(f"  ✓ Found {len(news_result.items)} articles:")
+            for article in news_result.items:
+                print(f"    - {article.headline}")
+                print(f"      {article.url}")
+        else:
+            print(f"  ✗ Failed: {news_result.reason}")
+        print()
 
 
 
