@@ -1,4 +1,6 @@
 import os
+import json
+import re
 import urllib.robotparser
 from urllib.parse import urlparse, urljoin
 from click import prompt
@@ -30,12 +32,10 @@ class PageScrapeResult(BaseModel):
     source_url: str
     reason: str
 
-
 class NewsArticle(BaseModel):
 
     headline: str
     url: str
-
 
 class NewsResult(BaseModel):
 
@@ -137,22 +137,24 @@ this competitor's actual products and capabilities.
 Guidelines:
 
 1. Strongly prefer **specific product, solution, or platform pages** that describe
-   one product or capability in some detail (features, benefits, use cases, etc.).
-   These often have paths like /product/, /products/, /platform/, /sast/, /sca/,
-   /container/, /dast/, /ai-..., /software-supply-chain-..., etc.
+   one product or capability in detail (features, benefits, use cases, etc.).
+   These often have paths like:
+      /product/, /products/, /platform/, /solutions/, 
+      /ai-security/, /llm-security/, /model-security/, /genai-security/,
+      /agents/, /firewall/, /monitoring/, /governance/, /trust/, /risk/
 
 2. It is helpful to include:
-   - At most ONE or TWO high-level overview pages (e.g. a main platform or AI/AppSec
-     overview) *if* they clearly summarize what the company offers.
+   - At most ONE or TWO high-level overview pages (e.g., a main platform or AI security overview)
+     *if* they clearly summarize what the company offers.
    - Several deeper, more specific product/solution pages that are clearly related
-     to the service type "{service_type}".
+     to the service type "{service_type}" (e.g., AI model protection, LLM firewall, agentic AI security).
 
 3. Avoid selecting:
    - The bare homepage ("/") unless there is no better product or solution page.
    - Generic listing/index pages like a top-level "/solutions", "/resources",
-     "/products", or "/platform" index if more specific pages are available.
+     or "/platform" index if more specific pages are available.
    - Careers, jobs, pricing-only, login, sign-up, docs/help/support, blog/news,
-     press, legal, partner, or generic marketing/resources pages.
+     press, legal, partners, events, webinars, or generic marketing pages.
 
 Think about which 8–10 URLs you would actually want to read to answer:
 "What does {competitor_name} offer for {service_type}, what are its core capabilities,
@@ -182,51 +184,147 @@ List of URLs:
 
     return filtered
 
+def get_article_urls(html_content, news_url):
+    '''Simple URL extraction - just get article URLs from the page.'''
 
-def filter_articles_with_ai(html_content, competitor_name, news_url):
-    '''Uses AI to extract up to 3 news articles (headline + url) from the news HTML.'''
+    soup = BeautifulSoup(html_content, 'html.parser')
+    base_domain = get_base_domain(news_url)
+    urls = []
+    seen = set()
 
-    html_snippet = html_content[:max_text_length]
+    for a in soup.find_all('a', href=True):
+        href = str(a.get('href', ''))
 
-    prompt = f"""
-You are looking at the HTML source of the NEWS/PRESS page for {competitor_name} at {news_url}.
+        if not href or href.startswith('#'):
+            continue
 
-From this HTML, identify up to 3 real news/press/blog articles about {competitor_name}.
-For each article, output ONE line in this exact format:
+        # Build full URL
+        if href.startswith('/'):
+            full_url = base_domain + href
+        elif href.startswith('http'):
+            full_url = href
+        else:
+            continue
 
-HEADLINE ||| URL
+        # Must be same domain and look like article
+        if not full_url.startswith(base_domain):
+            continue
 
-Rules:
-    
-HTML:
-```html
-{html_snippet}
+        if full_url in seen:
+            continue
+
+        path = href.lower()
+        if any(term in path for term in ['/blog', '/post', '/article', '/news', '/press']):
+            if not any(junk in path for junk in ['/tag/', '/category/', '/about/', '/author/']):
+                urls.append(full_url)
+                seen.add(full_url)
+
+    return urls
+
+def filter_news_with_ai(clean_text, urls, competitor_name):
+    '''AI picks the 3 most recent articles from clean text + URL list.'''
+
+    if not urls:
+        return []
+
+    urls_text = '\n'.join(urls)
+
+    prompt = f"""You are analyzing a blog/news listing page for {competitor_name}.
+
+You are given:
+1) CLEANED TEXT from the page (in reading order, top to bottom).
+2) A list of article URLs, in the SAME ORDER they appear on the page.
+   - Earlier URLs in the list correspond to items that appear higher on the page.
+   - On most sites, items higher on the page are MORE recent.
+
+Your task:
+Select the 3 MOST RECENT real news/blog posts about {competitor_name}.
+
+Rules for recency:
+- FIRST, assume earlier URLs in the list are more recent than later ones.
+- THEN, if you can reliably see publish dates in the CLEANED TEXT
+  (e.g., "January 15, 2025", "2025-01-15", "Updated on November 18, 2025"),
+  you may use those dates to refine the recency ordering.
+- If dates are ambiguous or similar (e.g., all just "2025"), prefer the URLs
+  that appear EARLIER in the list.
+- NEVER select a URL that is not in the provided URL list.
+
+How to use the text:
+- Use CLEANED TEXT mainly to infer good human-readable titles for the URLs
+  and to detect any nearby date information.
+- Do NOT invent URLs or titles that you cannot support from the CLEANED TEXT.
+- If you cannot find a clear title for a URL, you may use a shorter,
+  reasonable title based on the surrounding text, but it must reflect
+  the actual content on the page.
+
+Output format (VERY IMPORTANT):
+- Return ONLY valid JSON, and nothing else.
+- The JSON must be a list of 1–3 objects, sorted from most recent to least recent:
+[
+  {{"url": "...", "title": "...", "inferred_date": "YYYY-MM-DD or null"}},
+  ...
+]
+
+Where:
+- "url" MUST be one of the URLs from the URL list below.
+- "title" is a concise article headline.
+- "inferred_date" is your best guess in ISO format if you can infer it
+  (otherwise use null).
+
+If you cannot confidently identify 3 articles, return fewer, but NEVER
+invent URLs that are not in the list.
+
+CLEANED TEXT:
+{clean_text[:5000]}
+
+URLS (from top of page to bottom of page):
+{urls_text}
 """
+
 
     response = model.generate_content(prompt)
     result_text = response.text or ""
-    articles: list[NewsArticle] = []
 
-    for line in result_text.splitlines():
-        line = line.strip()
-        if "|||" not in line:
-            continue
+    # Extract JSON
+    json_match = re.search(r'\[.*\]', result_text, re.DOTALL)
+    if not json_match:
+        return []
 
-        headline, url = line.split("|||", 1)
-        headline = headline.strip()
-        url = url.strip()
-        if not headline or not url:
-            continue
-        articles.append(NewsArticle(headline=headline, url=url))
+    try:
+        selected = json.loads(json_match.group(0))
+        articles = []
+        for item in selected[:3]:
+            if 'url' in item and 'title' in item:
+                articles.append(NewsArticle(
+                    headline=item['title'],
+                    url=item['url']
+                ))
+        return articles
+    except Exception:
+        return []
 
-        if len(articles) >= 3:
-            break
+def extract_news_candidates(html_content, news_url, format_type, competitor_name):
+    '''Extracts news articles from listing page.'''
 
-    return articles
-                    
+    if format_type == "blog":
+        # Clean the HTML to plain text
+        print("  Cleaning HTML to text...")
+        clean_text = clean_html_to_text(html_content)
 
+        # Extract article URLs
+        print("  Extracting article URLs...")
+        urls = get_article_urls(html_content, news_url)
+        print(f"  Found {len(urls)} article URLs")
 
+        if not urls:
+            return []
 
+        # AI picks top 3 from clean text + URLs
+        print("  Using AI to find 3 most recent articles...")
+        return filter_news_with_ai(clean_text, urls, competitor_name)
+
+    return []
+             
 def scrape_features(url, competitor_name, service_type):
 
     '''Scrapes URL, checks robots.txt, returns PageScrapeResult.'''
@@ -318,8 +416,14 @@ def get_latest_news(competitor):
 
     competitor_name = competitor["name"]
 
-    # Look up news URL
-    if competitor_name not in NEWS_ENDPOINTS:
+    # Look up news endpoint configuration
+    news_config = None
+    for endpoint in NEWS_ENDPOINTS:
+        if endpoint["name"] == competitor_name:
+            news_config = endpoint
+            break
+
+    if not news_config:
         return NewsResult(
             ok=False,
             items=[],
@@ -327,7 +431,8 @@ def get_latest_news(competitor):
             reason="No news endpoint configured"
         )
 
-    news_url = NEWS_ENDPOINTS[competitor_name]
+    news_url = news_config["url"]
+    format_type = news_config["format"]
 
     # Check robots.txt
     if not robot_checker(news_url):
@@ -349,8 +454,8 @@ def get_latest_news(competitor):
                 reason=f"HTTP {resp.status_code}"
             )
 
-        # Extract articles using AI
-        articles = filter_articles_with_ai(resp.text, competitor_name, news_url)
+        # Extract articles based on format type
+        articles = extract_news_candidates(resp.text, news_url, format_type, competitor_name)
 
         return NewsResult(
             ok=True,
@@ -367,7 +472,6 @@ def get_latest_news(competitor):
             reason=str(e)
         )
 
-
 def main():
 
     '''Test function: scrapes all feature pages for competitors.'''
@@ -375,31 +479,33 @@ def main():
     print("Competitor Intel Scraper - Test")
     print("=" * 40)
 
-    for competitor in COMPETITOR_MASTER_LIST[0:2]:
+    for competitor in COMPETITOR_MASTER_LIST:
+        # Skip if not blog format
+        if not any(e["name"] == competitor["name"] and e["format"] == "blog" for e in NEWS_ENDPOINTS):
+            continue
+
         print(f"\n{competitor['name']} ({competitor['service_type']})")
         print("-" * 40)
 
-        pages, total = scrape_all_feature_pages(competitor)
-        print(f"Successfully scraped {len(pages)}/{total} pages:\n")
+        # pages, total = scrape_all_feature_pages(competitor)
+        # print(f"Successfully scraped {len(pages)}/{total} pages:\n")
 
-        for page in pages:
-            print(f"  URL: {page.source_url}")
-            print(f"  Text preview: {page.text[:100]}...")
-            print()
+        # for page in pages:
+        #     print(f"  URL: {page.source_url}")
+        #     print(f"  Text preview: {page.text[:100]}...")
+        #     print()
 
         # Test news scraping
-        print(f"\nFetching latest news for {competitor['name']}...")
+        print(f"Fetching latest news for {competitor['name']}...")
         news_result = get_latest_news(competitor)
         if news_result.ok:
-            print(f"  ✓ Found {len(news_result.items)} articles:")
+            print(f"   Found {len(news_result.items)} articles:")
             for article in news_result.items:
                 print(f"    - {article.headline}")
                 print(f"      {article.url}")
         else:
-            print(f"  ✗ Failed: {news_result.reason}")
+            print(f"   Failed: {news_result.reason}")
         print()
-
-
 
 if __name__ == "__main__":
     main()

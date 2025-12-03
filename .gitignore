@@ -10,3 +10,9 @@ output/
 
 # Sensitive competitor data
 input_config.py
+
+# Debug files (contain specific competitor names/screenshots)
+playwright_debugging.py
+*_debug.png
+lakera_debug.png
+hiddenlayer_debug.png
