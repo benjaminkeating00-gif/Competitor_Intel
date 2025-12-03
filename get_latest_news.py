@@ -1,9 +1,52 @@
 from playwright.async_api import async_playwright, Page
 import asyncio
+import os
+import urllib.robotparser
 from urllib.parse import urlparse
+from dotenv import load_dotenv
+import requests
+from pydantic import BaseModel, Field
 
 from input_config import KNOWN_ARTICLES, NON_ARTICLE_PATTERNS
 
+# Load environment variables
+load_dotenv()
+
+USER_AGENT: str = os.getenv("SCRAPER_USER_AGENT")  # type: ignore[assignment]
+
+
+class NewsArticle(BaseModel):
+    """Model for a single news article."""
+    url: str = Field(description="The article URL")
+    title: str = Field(description="The article title")
+    date: str | None = Field(default=None, description="Publish date in YYYY-MM-DD format, or None if not found")
+    rank: int = Field(description="Ranking by recency/position (1=most recent)")
+
+
+class CompetitorNewsResult(BaseModel):
+    """Model for news scraping results for a single competitor."""
+    name: str = Field(description="Competitor name")
+    url: str = Field(description="The news/blog source URL")
+    articles: list[NewsArticle] = Field(description="List of selected news articles (max 3)")
+    error: str | None = Field(default=None, description="Error message if scraping failed, None if successful")
+    validation_passed: bool | None = Field(default=None, description="Whether known article validation passed (None if no validation configured)")
+
+def robot_checker(url):
+    '''Checks robots.txt if bot is allowed to scrape.'''
+
+    parsed = urlparse(url)
+    robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
+
+    try:
+        resp = requests.get(robots_url, headers={"User-Agent": USER_AGENT}, timeout=10)
+        if resp.status_code == 200:
+            rp = urllib.robotparser.RobotFileParser()
+            rp.parse(resp.text.splitlines())
+            return rp.can_fetch(USER_AGENT, url)
+    except Exception:
+        pass
+
+    return True
 
 async def collect_link_candidates(page: Page, source_url: str, allow_external: bool = False) -> list[dict]:
     """
@@ -134,10 +177,15 @@ async def process_endpoint(browser, endpoint: dict) -> dict:
     }
 
     try:
+        # Check robots.txt before scraping
+        if not robot_checker(endpoint['url']):
+            result['error'] = "robots.txt blocked"
+            return result 
+
         page = await browser.new_page()
 
         await page.set_extra_http_headers({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            'User-Agent': USER_AGENT
         })
 
         await page.goto(endpoint['url'], wait_until="domcontentloaded", timeout=60000)
@@ -217,3 +265,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+

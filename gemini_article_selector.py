@@ -1,8 +1,11 @@
 import os
 import json
 import re
+import asyncio
 from dotenv import load_dotenv
 import google.generativeai as genai
+
+from get_latest_news import NewsArticle, CompetitorNewsResult
 
 # Load environment variables
 load_dotenv()
@@ -13,7 +16,7 @@ model = genai.GenerativeModel('gemini-2.5-flash')
 
 
 def select_articles_with_gemini(competitor_name: str, service_type: str, endpoint_url: str,
-                                  candidates: list[dict], max_articles: int = 3) -> list[dict]:
+                                  candidates: list[dict], max_articles: int = 3) -> list[NewsArticle]:
     """
     Use Gemini to intelligently select the top N most recent news articles from candidates.
 
@@ -44,47 +47,60 @@ def select_articles_with_gemini(competitor_name: str, service_type: str, endpoin
             "text": candidate['text'][:100] if candidate['text'] else "[no text]"
         })
 
-    prompt = f"""You are analyzing a news/blog listing page for {competitor_name}, a company in the {service_type} space.
+    prompt = f"""You are analyzing a news/blog listing page for {competitor_name}.
 
-Your task: Select the {max_articles} MOST RECENT news articles or press releases about {competitor_name}.
+Your task: Select the top {max_articles} ARTICLE-LIKE links from the candidate list based ONLY on VISUAL POSITION on the page.
 
-Context:
-- Source page: {endpoint_url}
-- The candidates below are visible links from this page, sorted by visual position (top to bottom)
-- Higher-positioned links are typically more recent on blog/news pages
+ABSOLUTE RULE:
+- The candidates are sorted by (y, x). Items at the top are earlier on the page.
+- You MUST choose the first {max_articles} items in the list that look like real articles.
+- "Real articles" means: content pieces, blog posts, press releases, newsroom items.
+- Ignore ANY semantic signals of relevance or recency. VISUAL ORDER is the primary key.
 
-Candidates (index, url, link text):
+SPECIAL CASE (Lakera only):
+- If competitor_name contains "Lakera", an item is a valid article ONLY if its url or text contains the word "news".
+
+VERY IMPORTANT:
+Do NOT select:
+- Navigation items (Home, About, Solutions, Products, etc.)
+- Category/tag pages
+- Index or listing pages
+- Buttons ("Read more", "Learn more")
+- Footer links
+- Generic section headers
+
+Do NOT reorder based on semantics, dates, titles, or URL content.
+Only filter out items that are clearly NOT articles.
+
+Your job is:
+1. Scan the candidate list in order from index 1 downward.
+2. Select the FIRST {max_articles} candidates that appear to be actual articles.
+3. For each selected item, return:
+   - index (from candidate list - these start at 1)
+   - title (summarize link text into a readable title)
+   - date (always use null unless the link text or URL directly contains a date like "2025-01-15")
+   - rank (1 = highest on page, 2 = second highest, etc.)
+
+Candidates (index, url, text):
 {json.dumps(candidate_list, indent=2)}
 
-Instructions:
-1. Identify the {max_articles} most recent articles about {competitor_name}'s products, announcements, or press coverage
-2. Prioritize:
-   - News/press releases about AI security, application security, or new product features
-   - Recent company announcements, funding rounds, partnerships
-   - Articles with visible dates (if link text contains dates, use that as a signal)
-3. EXCLUDE:
-   - Navigation links (Home, About, Contact, Pricing, etc.)
-   - Resource pages, documentation, generic "Blog" or "News" index pages
-   - Case studies, webinars, events (unless they're major announcements)
-4. For each selected article, infer:
-   - title: A concise, human-readable title based on the link text
-   - date: If you can infer a publish date from the link text or URL, provide it in YYYY-MM-DD format. Otherwise, use null.
-5. Rank articles from most recent (rank 1) to least recent (rank {max_articles})
-
-Output format (VERY IMPORTANT):
-Return ONLY valid JSON. No markdown, no code blocks, no explanation. Just this structure:
+Output format (JSON ONLY - no markdown, no code blocks, no explanation):
 [
-  {{"index": <index from candidate list>, "title": "...", "date": "YYYY-MM-DD or null", "rank": 1}},
-  {{"index": <index from candidate list>, "title": "...", "date": "YYYY-MM-DD or null", "rank": 2}},
-  ...
+  {{"index": 1, "title": "...", "date": null, "rank": 1}},
+  {{"index": 3, "title": "...", "date": null, "rank": 2}},
+  {{"index": 5, "title": "...", "date": null, "rank": 3}}
 ]
 
-CRITICAL RULES:
-- "index" MUST match an index from the candidate list above
-- Return AT MOST {max_articles} articles
-- If you can't confidently identify {max_articles} real articles, return fewer
-- NEVER invent URLs or indices that don't exist in the candidate list
+CRITICAL:
+- Never choose a candidate lower in the list if a valid article appears above it.
+- Never invent indices, URLs, or dates.
+- Never reorder based on relevance or recency. Position is the sole ranking rule.
+- Return exactly {max_articles} articles (or fewer if not enough valid articles exist).
+- Never return two results with the same url. If multiple candidates share the same url, treat them as one article and choose only the candidate with the lowest index.
+- All returned items must have distinct indices and distinct urls.
 """
+
+
 
     try:
         response = model.generate_content(prompt)
@@ -121,15 +137,15 @@ CRITICAL RULES:
                 print(f"  WARNING: URL {url} not in candidate list")
                 continue
 
-            validated_articles.append({
-                'url': url,
-                'title': item['title'],
-                'date': item.get('date'),
-                'rank': item.get('rank', len(validated_articles) + 1)
-            })
+            validated_articles.append(NewsArticle(
+                url=url,
+                title=item['title'],
+                date=item.get('date'),
+                rank=item.get('rank', len(validated_articles) + 1)
+            ))
 
         # Sort by rank
-        validated_articles.sort(key=lambda x: x['rank'])
+        validated_articles.sort(key=lambda x: x.rank)
 
         return validated_articles[:max_articles]
 
@@ -141,50 +157,43 @@ CRITICAL RULES:
         return []
 
 
-def process_all_endpoints(playwright_results: list[dict], max_articles: int = 3) -> list[dict]:
+async def process_all_endpoints(playwright_results: list[dict], max_articles: int = 3) -> list[CompetitorNewsResult]:
     """
-    Process all Playwright collector results with Gemini article selection.
+    Process all Playwright collector results with Gemini article selection (in parallel).
 
     Args:
         playwright_results: List of results from get_latest_news.py main()
         max_articles: Maximum articles to select per competitor
 
     Returns:
-        List of dicts with keys:
-            - name: Competitor name
-            - url: Source endpoint URL
-            - articles: List of selected article dicts (url, title, date, rank)
-            - error: Error message if any
-            - validation_passed: Whether known article validation passed (from Playwright)
+        List of CompetitorNewsResult objects with selected news articles
     """
 
-    results = []
-
-    for pw_result in playwright_results:
+    async def process_single(pw_result):
+        """Process a single endpoint with Gemini (runs in thread pool)."""
         competitor_name = pw_result['name']
 
         print(f"\nProcessing {competitor_name} with Gemini...")
 
         # Skip if Playwright collection failed
         if pw_result['error']:
-            results.append({
-                'name': competitor_name,
-                'url': pw_result['url'],
-                'articles': [],
-                'error': pw_result['error'],
-                'validation_passed': pw_result['validation_passed']
-            })
             print(f"  Skipped: {pw_result['error']}")
-            continue
+            return CompetitorNewsResult(
+                name=competitor_name,
+                url=pw_result['url'],
+                articles=[],
+                error=pw_result['error'],
+                validation_passed=pw_result['validation_passed']
+            )
 
         candidates = pw_result['candidates']
         print(f"  Gemini analyzing {len(candidates)} candidates...")
 
-        # Call Gemini to select articles
-        # Note: service_type would ideally come from input_config, but we can infer or skip
-        articles = select_articles_with_gemini(
+        # Call Gemini to select articles (run in thread since Gemini SDK is synchronous)
+        articles = await asyncio.to_thread(
+            select_articles_with_gemini,
             competitor_name=competitor_name,
-            service_type="AI/Application Security",  # Generic - could be passed in
+            service_type="AI/Application Security",
             endpoint_url=pw_result['url'],
             candidates=candidates,
             max_articles=max_articles
@@ -192,18 +201,22 @@ def process_all_endpoints(playwright_results: list[dict], max_articles: int = 3)
 
         print(f"  Selected {len(articles)} articles")
         for article in articles:
-            date_str = article['date'] if article['date'] else "no date"
-            print(f"    {article['rank']}. {article['title']} ({date_str})")
+            date_str = article.date if article.date else "no date"
+            print(f"    {article.rank}. {article.title} ({date_str})")
 
-        results.append({
-            'name': competitor_name,
-            'url': pw_result['url'],
-            'articles': articles,
-            'error': None,
-            'validation_passed': pw_result['validation_passed']
-        })
+        return CompetitorNewsResult(
+            name=competitor_name,
+            url=pw_result['url'],
+            articles=articles,
+            error=None,
+            validation_passed=pw_result['validation_passed']
+        )
 
-    return results
+    # Process all endpoints in parallel
+    tasks = [process_single(pw_result) for pw_result in playwright_results]
+    results = await asyncio.gather(*tasks)
+
+    return list(results)
 
 
 async def main():
@@ -219,26 +232,26 @@ async def main():
     playwright_results = await collect_candidates()
 
     print("\n" + "="*80)
-    print("STEP 2: Selecting articles with Gemini")
+    print("STEP 2: Selecting articles with Gemini (parallel)")
     print("="*80)
 
-    gemini_results = process_all_endpoints(playwright_results, max_articles=3)
+    gemini_results = await process_all_endpoints(playwright_results, max_articles=3)
 
     print("\n" + "="*80)
     print("FINAL SUMMARY")
     print("="*80)
 
     for result in gemini_results:
-        status = "✓" if result['validation_passed'] else "✗" if result['validation_passed'] is False else "-"
-        print(f"\n{result['name']} [{status}]")
+        status = "✓" if result.validation_passed else "✗" if result.validation_passed is False else "-"
+        print(f"\n{result.name} [{status}]")
 
-        if result['error']:
-            print(f"  ERROR: {result['error']}")
-        elif result['articles']:
-            for article in result['articles']:
-                date_str = f" | {article['date']}" if article['date'] else ""
-                print(f"  {article['rank']}. {article['title']}{date_str}")
-                print(f"     {article['url']}")
+        if result.error:
+            print(f"  ERROR: {result.error}")
+        elif result.articles:
+            for article in result.articles:
+                date_str = f" | {article.date}" if article.date else ""
+                print(f"  {article.rank}. {article.title}{date_str}")
+                print(f"     {article.url}")
         else:
             print("  No articles selected")
 
