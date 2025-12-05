@@ -155,18 +155,8 @@ def validate_known_article(competitor_name: str, candidates: list[dict]) -> bool
 
 
 async def process_endpoint(browser, endpoint: dict) -> dict:
-    """
-    Process a single endpoint and return raw link candidates.
-
-    Returns:
-        Dict with keys:
-            - name: competitor name
-            - format: endpoint format type
-            - url: source URL
-            - candidates: list of link candidate dicts
-            - error: error message if any
-            - validation_passed: whether known article was found (if configured)
-    """
+  
+    """Process a single endpoint and return raw link candidates."""
     result = {
         'name': endpoint['name'],
         'format': endpoint['format'],

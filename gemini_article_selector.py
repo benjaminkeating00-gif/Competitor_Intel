@@ -4,11 +4,27 @@ import re
 import asyncio
 from dotenv import load_dotenv
 import google.generativeai as genai
-
-from get_latest_news import NewsArticle, CompetitorNewsResult
+from pydantic import BaseModel, Field
 
 # Load environment variables
 load_dotenv()
+
+
+class NewsArticle(BaseModel):
+    """Model for a single news article."""
+    url: str = Field(description="The article URL")
+    title: str = Field(description="The article title")
+    date: str | None = Field(default=None, description="Publish date in YYYY-MM-DD format, or None if not found")
+    rank: int = Field(description="Ranking by recency/position (1=most recent)")
+
+
+class CompetitorNewsResult(BaseModel):
+    """Model for news scraping results for a single competitor."""
+    name: str = Field(description="Competitor name")
+    url: str = Field(description="The news/blog source URL")
+    articles: list[NewsArticle] = Field(description="List of selected news articles (max 3)")
+    error: str | None = Field(default=None, description="Error message if scraping failed, None if successful")
+    validation_passed: bool | None = Field(default=None, description="Whether known article validation passed (None if no validation configured)")
 
 # Initialize Gemini client
 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
@@ -60,6 +76,17 @@ ABSOLUTE RULE:
 SPECIAL CASE (Lakera only):
 - If competitor_name contains "Lakera", an item is a valid article ONLY if its url or text contains the word "news".
 
+SPECIAL CASE (Robust Intelligence only):
+- If competitor_name contains “Robust”, an item is valid only if its URL contains /blog-posts/. All other Robust Intelligence URLs must be ignored and treated as non-news.
+
+SPECIAL CASE (Noma only):
+- If competitor_name contains “Noma”, an item is valid only if its URL contains /blog/. All other Noma URLs (such as /noma-labs/, /case-study/, or /news/) must be ignored and treated as non-news.
+
+SPECIAL CASE (Snyk only):
+- If competitor_name contains "Snyk" or "Evo", an item is valid ONLY if its URL contains /news/.
+- All other Snyk URLs (e.g., /snyk-top-10/) must be ignored and treated as non-news.
+
+
 VERY IMPORTANT:
 Do NOT select:
 - Navigation items (Home, About, Solutions, Products, etc.)
@@ -78,7 +105,12 @@ Your job is:
 3. For each selected item, return:
    - index (from candidate list - these start at 1)
    - title (summarize link text into a readable title)
-   - date (always use null unless the link text or URL directly contains a date like "2025-01-15")
+   - date:
+    - If the link text or URL contains any clear date signal (e.g., "2025-11-28", "Nov 21, 2025", "2025", or "2025-11"), extract it.
+    - When possible, normalize to ISO format "YYYY-MM-DD".
+    - If the exact day cannot be inferred, you may return a partial date such as "2025" or "2025-11".
+    - If you see no date at all, return null.
+
    - rank (1 = highest on page, 2 = second highest, etc.)
 
 Candidates (index, url, text):
@@ -169,24 +201,24 @@ async def process_all_endpoints(playwright_results: list[dict], max_articles: in
         List of CompetitorNewsResult objects with selected news articles
     """
 
-    async def process_single(pw_result):
+    async def process_single(playwright_result):
         """Process a single endpoint with Gemini (runs in thread pool)."""
-        competitor_name = pw_result['name']
+        competitor_name = playwright_result['name']
 
         print(f"\nProcessing {competitor_name} with Gemini...")
 
         # Skip if Playwright collection failed
-        if pw_result['error']:
-            print(f"  Skipped: {pw_result['error']}")
+        if playwright_result['error']:
+            print(f"  Skipped: {playwright_result['error']}")
             return CompetitorNewsResult(
                 name=competitor_name,
-                url=pw_result['url'],
+                url=playwright_result['url'],
                 articles=[],
-                error=pw_result['error'],
-                validation_passed=pw_result['validation_passed']
+                error=playwright_result['error'],
+                validation_passed=playwright_result['validation_passed']
             )
 
-        candidates = pw_result['candidates']
+        candidates = playwright_result['candidates']
         print(f"  Gemini analyzing {len(candidates)} candidates...")
 
         # Call Gemini to select articles (run in thread since Gemini SDK is synchronous)
@@ -194,26 +226,27 @@ async def process_all_endpoints(playwright_results: list[dict], max_articles: in
             select_articles_with_gemini,
             competitor_name=competitor_name,
             service_type="AI/Application Security",
-            endpoint_url=pw_result['url'],
+            endpoint_url=playwright_result['url'],
             candidates=candidates,
             max_articles=max_articles
         )
 
-        print(f"  Selected {len(articles)} articles")
+        print(f"\n  [{competitor_name}] Selected {len(articles)} articles from {playwright_result['url']}")
         for article in articles:
             date_str = article.date if article.date else "no date"
             print(f"    {article.rank}. {article.title} ({date_str})")
+            print(f"       URL: {article.url}")
 
         return CompetitorNewsResult(
             name=competitor_name,
-            url=pw_result['url'],
+            url=playwright_result['url'],
             articles=articles,
             error=None,
-            validation_passed=pw_result['validation_passed']
+            validation_passed=playwright_result['validation_passed']
         )
 
     # Process all endpoints in parallel
-    tasks = [process_single(pw_result) for pw_result in playwright_results]
+    tasks = [process_single(playwright_result) for playwright_result in playwright_results]
     results = await asyncio.gather(*tasks)
 
     return list(results)

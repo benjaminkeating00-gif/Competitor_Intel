@@ -237,7 +237,7 @@ def scrape_all_feature_pages(competitor):
     successful_pages = []
     failed_pages = []
     for _, page_url in filtered_links:
-        result = scrape_features(page_url, name, service_type)
+        result = scrape_features(page_url, name, service_type) #PageScrapeResult
         if result.ok:
             successful_pages.append(result)
         else:

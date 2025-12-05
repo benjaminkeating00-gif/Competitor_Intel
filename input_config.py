@@ -1,6 +1,12 @@
 COMPETITOR_MASTER_LIST = [
 
     # === NEW AI SECURITY COMPETITORS ===
+    {
+    "name": "Evo (Snyk)",
+    "url": "https://snyk.io/news/snyk-launches-evo/",
+    "service_type": "ai_code_risk_and_model_security",
+    },
+
     {"name": "Protect AI / Palo Alto", 
      "url": "https://protectai.com", 
      "service_type": "ai_ml_security_platform"},
@@ -49,6 +55,11 @@ COMPETITOR_MASTER_LIST = [
 
 NEWS_ENDPOINTS = [
     {
+    "name": "Evo (Snyk)",
+    "url": "https://snyk.io/news/",
+    "format": "pressroom",
+    },
+    {
         "name": "HiddenLayer",
         "url": "https://hiddenlayer.com/innovation-hub/category/in-the-news/",
         "format": "external_newsroom",
@@ -80,8 +91,8 @@ NEWS_ENDPOINTS = [
     },
     {
         "name": "Robust Intelligence",
-        "url": "https://www.robustintelligence.com/company/news-press?category=Press+Releases",
-        "format": "external_newsroom",
+        "url": "https://www.robustintelligence.com/company/blog",
+        "format": "blog",
     },
     {
         "name": "DeepKeep",
@@ -114,11 +125,12 @@ KNOWN_ARTICLES = {
     "Lakera": "https://www.lakera.ai/news/lakera-black-hat-2025",
     "Protect AI / Palo Alto": "https://www.paloaltonetworks.com/company/press/2025/palo-alto-networks-to-present-at-upcoming-investor-event2",
     "Netskope": "https://www.netskope.com/press-releases/netskope-advances-the-safe-use-of-ai-agents-with-model-context-protocol-mcp-security-across-the-enterprise",
-    "Robust Intelligence": "https://www.prnewswire.com/news-releases/robust-intelligence-partners-with-f5-to-bring-real-time-security-to-enterprise-ai-applications-302215013.html",
+    "Robust Intelligence": "https://www.robustintelligence.com/blog-posts/extracting-training-data-from-chatbots",
     "DeepKeep": "https://www.deepkeep.ai/post/rotten-apple-spoils-the-image-generation",
     "TrojAI": "https://siliconangle.com/2025/11/13/trojai-launches-defend-mcp-secure-agentic-ai-workflows/",
     "FireTail": "https://www.firetail.ai/blog/whatsapp-with-these-apis",
     "Noma Security": "https://noma.security/blog/noma-security-named-2025-sinet16-innovator-for-ai-and-agent-security-platform/",
+    "Evo (Snyk)": "https://snyk.io/news/snyk-and-cognition-partner-ai-accelerated-development/"
 }
 
 # Patterns for identifying article URLs
@@ -141,3 +153,6 @@ NON_ARTICLE_PATTERNS = [
     '/search', '/archive',
     '/blog-post-categories',   # FireTail category pages
 ]
+
+
+NON_FEATURE_PATTERNS = ["/blog","/news","/press","/insights","/events","/resources","/careers","/partners","/about","/case-study","/case-studies","/whitepaper","/posts","/announcements","/security-advisory","/innovation-hub/"]
