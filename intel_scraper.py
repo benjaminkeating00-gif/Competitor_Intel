@@ -349,9 +349,13 @@ async def build_all_competitor_intel():
     other_results = await asyncio.gather(*tasks)
     results.extend(other_results)
 
-    # Write to JSON with timestamp
+    # Create output folder if it doesn't exist
+    output_folder = 'json_output'
+    os.makedirs(output_folder, exist_ok=True)
+
+    # Write to JSON with timestamp in the output folder
     timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-    output_file = f'competitor_intel_{timestamp}.json'
+    output_file = os.path.join(output_folder, f'competitor_intel_{timestamp}.json')
     with open(output_file, 'w') as f:
         json.dump([intel.model_dump() for intel in results], f, indent=2)
 
