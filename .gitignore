@@ -8,6 +8,10 @@ __pycache__/
 # Output folder
 output/
 
+# Generated output files
+competitor_intel_*.json
+competitor_intel_report_*.md
+
 # Sensitive competitor data
 input_config.py
 

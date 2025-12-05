@@ -6,9 +6,9 @@ from dotenv import load_dotenv
 import google.generativeai as genai
 import requests
 from bs4 import BeautifulSoup
-from pydantic import BaseModel
 
 from input_config import COMPETITOR_MASTER_LIST
+from data_models import PageScrapeResult
 
 # Load environment variables
 load_dotenv()
@@ -20,12 +20,6 @@ model = genai.GenerativeModel('gemini-2.5-flash')
 min_text_length = 500
 max_text_length = 32000
 USER_AGENT = os.getenv("SCRAPER_USER_AGENT", "CompetitorIntelBot/1.0")
-
-class PageScrapeResult(BaseModel):
-    ok: bool
-    text: str
-    source_url: str
-    reason: str
 
 
 def clean_html_to_text(html_content):

@@ -34,25 +34,23 @@ async def _collect_news_candidates(endpoint):
     return playwright_result
 
 
-async def get_latest_news(competitor_name: str, news_url: str, format: str):
-    """Get latest news for a single competitor."""
+async def get_latest_news(news_endpoint: dict):
+    """Get latest news for a single competitor.
 
-    print(f"\n[get_latest_news] Fetching news for {competitor_name}...")
+    Args:
+        news_endpoint: Dict with 'name', 'url', 'format' keys from NEWS_ENDPOINTS
+    """
 
-    endpoint = {
-        'name': competitor_name,
-        'url': news_url,
-        'format': format
-    }
+    print(f"\n[get_latest_news] Fetching news for {news_endpoint['name']}...")
 
-    playwright_result = await _collect_news_candidates(endpoint)
+    playwright_result = await _collect_news_candidates(news_endpoint)
 
     # Select articles with Gemini
     if playwright_result['error']:
-        from gemini_article_selector import CompetitorNewsResult
+        from data_models import CompetitorNewsResult
         return CompetitorNewsResult(
-            name=competitor_name,
-            url=news_url,
+            name=news_endpoint['name'],
+            url=news_endpoint['url'],
             articles=[],
             error=playwright_result['error'],
             validation_passed=playwright_result['validation_passed']
@@ -64,16 +62,15 @@ async def get_latest_news(competitor_name: str, news_url: str, format: str):
     return gemini_results[0]
 
 
-async def get_competitor_features(competitor_name: str, homepage_url: str, service_type: str):
-    """Get product features for a single competitor."""
+async def get_competitor_features(competitor: dict):
+    """Get product features for a single competitor.
+
+    Args:
+        competitor: Dict with 'name', 'url', 'service_type' keys from COMPETITOR_MASTER_LIST
+    """
+    competitor_name = competitor['name']
 
     print(f"\n[get_competitor_features] Scraping features for {competitor_name}...")
-
-    competitor = {
-        'name': competitor_name,
-        'url': homepage_url,
-        'service_type': service_type
-    }
 
     # Run synchronously (scrape_all_feature_pages is sync)
     pages, total = await asyncio.to_thread(scrape_all_feature_pages, competitor)
@@ -185,7 +182,7 @@ Use them as the sole source of truth for core_capacity and key_features.
 
 ======================== LATEST NEWS =======================
 These are the structured news articles (most recent first).
-Use them as the sole source of truth for latest_news_summary and latest_news_links.
+Use them as the sole source of truth for latest_news_summary.
 
 {news_text}
 
@@ -214,14 +211,11 @@ Fill in the following fields for a CompetitorIntel object:
    - 1–2 sentences summarizing the most meaningful *top* news article.
    - Must reflect facts from the provided news_text only.
 
-4. latest_news_links:
-   - List up to 3 URLs.
-   - Must be the URLs from the provided news_text, in order of recency.
-
 ======================== RULES ==============================
 - Do NOT invent features, architectures, threats, partnerships, or news events.
 - Do NOT generalize beyond the provided summaries.
 - Be specific, technical, and grounded.
+- You do NOT need to fill latest_news_links. That field will be populated by the system.
 - Output ONLY a JSON object matching the CompetitorIntel schema.
 - No explanation, no commentary, no extra text.
 """
@@ -234,9 +228,17 @@ Fill in the following fields for a CompetitorIntel object:
 
     response = await asyncio.to_thread(model.generate_content, prompt)
 
-    # Parse JSON and add source_url before validation
+    # Parse JSON and populate system-managed fields
     intel_data = json.loads(response.text)
     intel_data['source_url'] = competitor['url']
+
+    # Populate latest_news_links from scraped news articles
+    if news_result.error or not news_result.articles:
+        intel_data['latest_news_links'] = []
+    else:
+        top_links = [article.url for article in news_result.articles][:3]
+        intel_data['latest_news_links'] = top_links
+
     intel = CompetitorIntel.model_validate(intel_data)
 
     print(f"[synthesize_intel] Successfully synthesized intel for {competitor_name}")
@@ -299,17 +301,13 @@ async def process_single_competitor(competitor: dict) -> CompetitorIntel:
 
     if news_endpoint:
         features, news = await asyncio.gather(
-            get_competitor_features(competitor['name'], competitor['url'], competitor['service_type']),
-            get_latest_news(competitor['name'], news_endpoint['url'], news_endpoint['format'])
+            get_competitor_features(competitor),
+            get_latest_news(news_endpoint)
         )
     else:
         # No news endpoint - just get features
-        features = await get_competitor_features(
-            competitor['name'],
-            competitor['url'],
-            competitor['service_type']
-        )
-        from gemini_article_selector import CompetitorNewsResult
+        features = await get_competitor_features(competitor)
+        from data_models import CompetitorNewsResult
         news = CompetitorNewsResult(
             name=competitor['name'],
             url='',
@@ -365,17 +363,17 @@ async def build_all_competitor_intel():
 
 async def main():
     results, json_file = await build_all_competitor_intel()
-    markdown_report = await generate_final_markdown_report(results)
+    # markdown_report = await generate_final_markdown_report(results)
 
-    # Write markdown with timestamp
-    timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-    markdown_file = f'competitor_intel_report_{timestamp}.md'
-    with open(markdown_file, 'w') as f:
-        f.write(markdown_report)
+    # # Write markdown with timestamp
+    # timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
+    # markdown_file = f'competitor_intel_report_{timestamp}.md'
+    # with open(markdown_file, 'w') as f:
+    #     f.write(markdown_report)
 
-    print(f"\n{'='*80}")
-    print(f"Markdown report written to {markdown_file}")
-    print(markdown_report)
+    # print(f"\n{'='*80}")
+    # print(f"Markdown report written to {markdown_file}")
+    # print(markdown_report)
 
 
 if __name__ == "__main__":
