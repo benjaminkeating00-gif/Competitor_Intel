@@ -10,7 +10,6 @@ output/
 
 # Generated output files
 competitor_intel_*.json
-competitor_intel_report_*.md
 
 # Debug files
 *_debug.png

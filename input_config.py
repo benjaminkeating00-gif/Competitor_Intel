@@ -235,27 +235,6 @@ Fill in the following fields for a CompetitorIntel object:
 - No explanation, no commentary, no extra text.
 """
 
-# Markdown Table Generation Prompt (used in intel_scraper.py)
-MARKDOWN_TABLE_PROMPT = """You are creating a competitive intelligence comparison table in Markdown format.
-
-Below is data for {num_competitors} competitors. Create a clean, well-formatted Markdown table with these columns:
-
-| Competitor | Service Type | Core Capacity | Key Features | Latest News Summary |
-
-Requirements:
-- Use correct Markdown table syntax
-- Keep each cell concise but accurate
-- For Key Features, use either short bullet points (inside the cell) or semicolon-separated items
-- Do not rewrite or embellish any data. Use only what is provided.
-- Do not add commentary, headers, or explanations outside the table.
-- The final output must be ONLY the Markdown table.
-
-COMPETITOR DATA:
-{all_data}
-
-Output ONLY the Markdown table.
-"""
-
 # ============================================================================
 # COMPETITOR DATA
 # ============================================================================

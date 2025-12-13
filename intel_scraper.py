@@ -13,7 +13,7 @@ from input_config import (
     GEMINI_MODEL, MAX_ARTICLES_PER_COMPETITOR, MAX_PAGE_SUMMARY_INPUT_LENGTH,
     PLAYWRIGHT_HEADLESS, HIDDENLAYER_DELAY, OUTPUT_FOLDER,
     GEMINI_JSON_MODE_CONFIG,
-    PAGE_SUMMARY_PROMPT, INTEL_SYNTHESIS_PROMPT, MARKDOWN_TABLE_PROMPT
+    PAGE_SUMMARY_PROMPT, INTEL_SYNTHESIS_PROMPT
 )
 from scrape_features import scrape_all_feature_pages
 from datetime import datetime
@@ -187,35 +187,6 @@ async def synthesize_competitor_intel(competitor: dict, feature_summaries: dict,
 
     print(f"[synthesize_intel] Successfully synthesized intel for {competitor_name}")
     return intel
-
-
-async def generate_final_markdown_report(intel_list: list[CompetitorIntel]) -> str:
-    """Generate a Markdown comparison table from CompetitorIntel objects using Gemini."""
-
-    # Build data section for the prompt
-    competitor_data = []
-    for intel in intel_list:
-        key_features_str = "\n".join([f"  - {feature}" for feature in intel.key_features])
-        competitor_data.append(f"""
-Competitor: {intel.competitor_name}
-Service Type: {intel.service_type}
-Core Capacity: {intel.core_capacity}
-Key Features:
-{key_features_str}
-Latest News Summary: {intel.latest_news_summary}
-""")
-
-    all_data = "\n---\n".join(competitor_data)
-
-    prompt = MARKDOWN_TABLE_PROMPT.format(
-        num_competitors=len(intel_list),
-        all_data=all_data
-    )
-
-    model = genai.GenerativeModel(GEMINI_MODEL)
-    response = await asyncio.to_thread(model.generate_content, prompt)
-
-    return response.text.strip()
 
 
 async def process_single_competitor(competitor: dict) -> CompetitorIntel:
