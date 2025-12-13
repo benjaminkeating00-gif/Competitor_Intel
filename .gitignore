@@ -12,11 +12,5 @@ output/
 competitor_intel_*.json
 competitor_intel_report_*.md
 
-# Sensitive competitor data
-input_config.py
-
-# Debug files (contain specific competitor names/screenshots)
-playwright_debugging.py
+# Debug files
 *_debug.png
-lakera_debug.png
-hiddenlayer_debug.png
