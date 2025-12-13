@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 import google.generativeai as genai
 
 from data_models import NewsArticle, CompetitorNewsResult
+from input_config import COMPETITOR_MASTER_LIST
 
 # Load environment variables
 load_dotenv()
@@ -13,6 +14,9 @@ load_dotenv()
 # Initialize Gemini client
 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
 model = genai.GenerativeModel('gemini-2.5-flash')
+
+# Create service type lookup from COMPETITOR_MASTER_LIST
+SERVICE_TYPE_LOOKUP = {comp['name']: comp['service_type'] for comp in COMPETITOR_MASTER_LIST}
 
 
 def select_articles_with_gemini(competitor_name: str, service_type: str, endpoint_url: str,
@@ -205,11 +209,14 @@ async def process_all_endpoints(playwright_results: list[dict], max_articles: in
         candidates = playwright_result['candidates']
         print(f"  Gemini analyzing {len(candidates)} candidates...")
 
+        # Look up service type from COMPETITOR_MASTER_LIST
+        service_type = SERVICE_TYPE_LOOKUP.get(competitor_name, "AI/Application Security")
+
         # Call Gemini to select articles (run in thread since Gemini SDK is synchronous)
         articles = await asyncio.to_thread(
             select_articles_with_gemini,
             competitor_name=competitor_name,
-            service_type="AI/Application Security",
+            service_type=service_type,
             endpoint_url=playwright_result['url'],
             candidates=candidates,
             max_articles=max_articles
