@@ -9,7 +9,8 @@ from bs4 import BeautifulSoup
 
 from input_config import (
     COMPETITOR_MASTER_LIST, GEMINI_MODEL, HTTP_REQUEST_TIMEOUT,
-    MIN_PAGE_TEXT_LENGTH, MAX_PAGE_TEXT_LENGTH, TEXT_PREVIEW_LENGTH
+    MIN_PAGE_TEXT_LENGTH, MAX_PAGE_TEXT_LENGTH, TEXT_PREVIEW_LENGTH,
+    LINK_FILTER_PROMPT
 )
 from data_models import PageScrapeResult
 
@@ -102,54 +103,20 @@ def get_a_tags(url, competitor_name):
 def filter_links_with_ai(links, competitor_name, service_type):
     '''Uses AI to filter links down to best product pages. Takes list of (anchor_text, url) tuples.'''
 
-    prompt = f"""
-You are helping me choose which URLs to scrape for competitor "{competitor_name}"
-for the service type "{service_type}".
-
-The downstream model will use the scraped content to fill this schema:
-
-- core_capacity: the primary function/capability this competitor offers for this service type.
-- key_features: 3–5 concrete, product-level features of that capability.
-- source_url: the single best URL to cite for this capability (it will be chosen from the URLs you pick).
-
-From the list of URLs below, choose 8–12 that are the BEST sources to understand
-this competitor's actual products and capabilities.
-
-Guidelines:
-
-1. Strongly prefer **specific product, solution, or platform pages** that describe
-   one product or capability in detail (features, benefits, use cases, etc.).
-   These often have paths like:
-      /product/, /products/, /platform/, /solutions/,
-      /ai-security/, /llm-security/, /model-security/, /genai-security/,
-      /agents/, /firewall/, /monitoring/, /governance/, /trust/, /risk/
-
-2. It is helpful to include:
-   - At most ONE or TWO high-level overview pages (e.g., a main platform or AI security overview)
-     *if* they clearly summarize what the company offers.
-   - Several deeper, more specific product/solution pages that are clearly related
-     to the service type "{service_type}" (e.g., AI model protection, LLM firewall, agentic AI security).
-
-3. Avoid selecting:
-   - The bare homepage ("/") unless there is no better product or solution page.
-   - Generic listing/index pages like a top-level "/solutions", "/resources",
-     or "/platform" index if more specific pages are available.
-   - Careers, jobs, pricing-only, login, sign-up, docs/help/support, blog/news,
-     press, legal, partners, events, webinars, or generic marketing pages.
-
-Think about which 8–10 URLs you would actually want to read to answer:
-"What does {competitor_name} offer for {service_type}, what are its core capabilities,
-and what are the 3–5 most important features?"
-
-Return ONLY the chosen URLs, one per line. No bullets, no numbering, no extra text.
-
-List of URLs:
-"""
-    # Format as [Anchor Text] URL
+    # Format URLs as [Anchor Text] URL
     url_lookup = {}
+    url_list_lines = []
     for anchor_text, url in links:
-        prompt += f"\n[{anchor_text}] {url}"
+        url_list_lines.append(f"[{anchor_text}] {url}")
         url_lookup[url] = (anchor_text, url)
+
+    url_list = "\n".join(url_list_lines)
+
+    prompt = LINK_FILTER_PROMPT.format(
+        competitor_name=competitor_name,
+        service_type=service_type,
+        url_list=url_list
+    )
 
     response = model.generate_content(prompt)
     result_text = response.text

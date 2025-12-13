@@ -12,7 +12,8 @@ from input_config import (
     COMPETITOR_MASTER_LIST, NEWS_ENDPOINTS, NON_FEATURE_PATTERNS,
     GEMINI_MODEL, MAX_ARTICLES_PER_COMPETITOR, MAX_PAGE_SUMMARY_INPUT_LENGTH,
     PLAYWRIGHT_HEADLESS, HIDDENLAYER_DELAY, OUTPUT_FOLDER,
-    GEMINI_JSON_MODE_CONFIG
+    GEMINI_JSON_MODE_CONFIG,
+    PAGE_SUMMARY_PROMPT, INTEL_SYNTHESIS_PROMPT, MARKDOWN_TABLE_PROMPT
 )
 from scrape_features import scrape_all_feature_pages
 from datetime import datetime
@@ -98,29 +99,12 @@ async def get_competitor_features(competitor: dict):
 async def summarize_single_page(page, competitor_name: str, service_type: str) -> str:
     """Summarize a single HTML page into 3-5 sentences using Gemini."""
 
-    prompt = f"""You are analyzing a product page for competitor "{competitor_name}"
-in the service type "{service_type}".
-
-Below is cleaned HTML text from one of their product/platform pages.
-
-Summarize this page in 3–5 concise sentences. Focus on:
-- What specific product or capability is being described
-- Key features, mechanisms, or functionalities
-- Any unique value propositions or differentiators
-- How it fits into the vendor’s broader security/AI stack
-
-Strict requirements:
-- Be highly specific and technical.
-- Prefer concrete details (capabilities, integrations, attack types, formats, frameworks).
-- Do NOT produce generic statements like “an AI security platform” without details.
-- Do NOT use vague marketing language ("world-class", "cutting-edge", etc.).
-- If the page describes multiple components, capture the most central ones only.
-
-HTML Content (from {page.source_url}):
-{page.text[:MAX_PAGE_SUMMARY_INPUT_LENGTH]}
-
-Provide ONLY the summary. No preamble.
-"""
+    prompt = PAGE_SUMMARY_PROMPT.format(
+        competitor_name=competitor_name,
+        service_type=service_type,
+        page_url=page.source_url,
+        page_text=page.text[:MAX_PAGE_SUMMARY_INPUT_LENGTH]
+    )
 
     model = genai.GenerativeModel(GEMINI_MODEL)
     response = await asyncio.to_thread(model.generate_content, prompt)
@@ -173,56 +157,12 @@ async def synthesize_competitor_intel(competitor: dict, feature_summaries: dict,
         news_items = [f"- {article.title} ({article.url})" for article in news_result.articles]
         news_text = "\n".join(news_items)
 
-    prompt = f"""
-You are synthesizing competitive intelligence for "{competitor_name}" in service type "{service_type}".
-
-You will produce fields for a CompetitorIntel object using ONLY the information provided below.
-
-==================== FEATURE SUMMARIES ====================
-These are the summaries of all product/platform pages for this competitor.
-Use them as the sole source of truth for core_capacity and key_features.
-
-{feature_text}
-
-======================== LATEST NEWS =======================
-These are the structured news articles (most recent first).
-Use them as the sole source of truth for latest_news_summary.
-
-{news_text}
-
-======================== TASK ===============================
-Fill in the following fields for a CompetitorIntel object:
-
-1. core_capacity:
-   - 1–2 sentences.
-   - Must capture the PRIMARY role or capability of the vendor
-     based on the *combined* intent of all feature summaries.
-   - Avoid vague terms like "comprehensive platform" or "end-to-end solution."
-     Use concrete capabilities (e.g., red teaming, model scanning, runtime policy enforcement).
-
-2. key_features:
-   - 3–5 bullet-like strings, each 1–2 sentences.
-   - Each feature MUST directly map to evidence in the FEATURE SUMMARIES.
-   - Whenever possible, include:
-     - the specific product/component name (e.g., Guardian, Recon, Layer),
-     - concrete numbers (model formats, policies, attacks, etc.),
-     - the specific threats or use cases covered.
-   - Aim for high information density, not generic labels.
-   - Avoid repeating the same capability across multiple bullets.
-   - No vague terms like "comprehensive" or "end-to-end" unless followed by specific, concrete details.
-
-3. latest_news_summary:
-   - 1–2 sentences summarizing the most meaningful *top* news article.
-   - Must reflect facts from the provided news_text only.
-
-======================== RULES ==============================
-- Do NOT invent features, architectures, threats, partnerships, or news events.
-- Do NOT generalize beyond the provided summaries.
-- Be specific, technical, and grounded.
-- You do NOT need to fill latest_news_links. That field will be populated by the system.
-- Output ONLY a JSON object matching the CompetitorIntel schema.
-- No explanation, no commentary, no extra text.
-"""
+    prompt = INTEL_SYNTHESIS_PROMPT.format(
+        competitor_name=competitor_name,
+        service_type=service_type,
+        feature_text=feature_text,
+        news_text=news_text
+    )
 
 
     model = genai.GenerativeModel(
@@ -267,26 +207,10 @@ Latest News Summary: {intel.latest_news_summary}
 
     all_data = "\n---\n".join(competitor_data)
 
-    prompt = f"""You are creating a competitive intelligence comparison table in Markdown format.
-
-Below is data for {len(intel_list)} competitors. Create a clean, well-formatted Markdown table with these columns:
-
-| Competitor | Service Type | Core Capacity | Key Features | Latest News Summary |
-
-Requirements:
-- Use correct Markdown table syntax
-- Keep each cell concise but accurate
-- For Key Features, use either short bullet points (inside the cell) or semicolon-separated items
-- Do not rewrite or embellish any data. Use only what is provided.
-- Do not add commentary, headers, or explanations outside the table.
-- The final output must be ONLY the Markdown table.
-
-COMPETITOR DATA:
-{all_data}
-
-Output ONLY the Markdown table.
-
-"""
+    prompt = MARKDOWN_TABLE_PROMPT.format(
+        num_competitors=len(intel_list),
+        all_data=all_data
+    )
 
     model = genai.GenerativeModel(GEMINI_MODEL)
     response = await asyncio.to_thread(model.generate_content, prompt)

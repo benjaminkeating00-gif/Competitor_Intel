@@ -8,7 +8,8 @@ import google.generativeai as genai
 from data_models import NewsArticle, CompetitorNewsResult
 from input_config import (
     COMPETITOR_MASTER_LIST, GEMINI_MODEL, MAX_ARTICLES_PER_COMPETITOR,
-    MAX_CANDIDATES_FOR_GEMINI, CANDIDATE_TEXT_PREVIEW_LENGTH
+    MAX_CANDIDATES_FOR_GEMINI, CANDIDATE_TEXT_PREVIEW_LENGTH,
+    ARTICLE_SELECTION_PROMPT
 )
 
 # Load environment variables
@@ -54,74 +55,11 @@ def select_articles_with_gemini(competitor_name: str, service_type: str, endpoin
             "text": candidate['text'][:CANDIDATE_TEXT_PREVIEW_LENGTH] if candidate['text'] else "[no text]"
         })
 
-    prompt = f"""You are analyzing a news/blog listing page for {competitor_name}.
-
-Your task: Select the top {max_articles} ARTICLE-LIKE links from the candidate list based ONLY on VISUAL POSITION on the page.
-
-ABSOLUTE RULE:
-- The candidates are sorted by (y, x). Items at the top are earlier on the page.
-- You MUST choose the first {max_articles} items in the list that look like real articles.
-- "Real articles" means: content pieces, blog posts, press releases, newsroom items.
-- Ignore ANY semantic signals of relevance or recency. VISUAL ORDER is the primary key.
-
-SPECIAL CASE (Lakera only):
-- If competitor_name contains "Lakera", an item is a valid article ONLY if its url or text contains the word "news".
-
-SPECIAL CASE (Robust Intelligence only):
-- If competitor_name contains “Robust”, an item is valid only if its URL contains /blog-posts/. All other Robust Intelligence URLs must be ignored and treated as non-news.
-
-SPECIAL CASE (Noma only):
-- If competitor_name contains “Noma”, an item is valid only if its URL contains /blog/. All other Noma URLs (such as /noma-labs/, /case-study/, or /news/) must be ignored and treated as non-news.
-
-SPECIAL CASE (Snyk only):
-- If competitor_name contains "Snyk" or "Evo", an item is valid ONLY if its URL contains /news/.
-- All other Snyk URLs (e.g., /snyk-top-10/) must be ignored and treated as non-news.
-
-
-VERY IMPORTANT:
-Do NOT select:
-- Navigation items (Home, About, Solutions, Products, etc.)
-- Category/tag pages
-- Index or listing pages
-- Buttons ("Read more", "Learn more")
-- Footer links
-- Generic section headers
-
-Do NOT reorder based on semantics, dates, titles, or URL content.
-Only filter out items that are clearly NOT articles.
-
-Your job is:
-1. Scan the candidate list in order from index 1 downward.
-2. Select the FIRST {max_articles} candidates that appear to be actual articles.
-3. For each selected item, return:
-   - index (from candidate list - these start at 1)
-   - title (summarize link text into a readable title)
-   - date:
-    - If the link text or URL contains any clear date signal (e.g., "2025-11-28", "Nov 21, 2025", "2025", or "2025-11"), extract it.
-    - When possible, normalize to ISO format "YYYY-MM-DD".
-    - If the exact day cannot be inferred, you may return a partial date such as "2025" or "2025-11".
-    - If you see no date at all, return null.
-
-   - rank (1 = highest on page, 2 = second highest, etc.)
-
-Candidates (index, url, text):
-{json.dumps(candidate_list, indent=2)}
-
-Output format (JSON ONLY - no markdown, no code blocks, no explanation):
-[
-  {{"index": 1, "title": "...", "date": null, "rank": 1}},
-  {{"index": 3, "title": "...", "date": null, "rank": 2}},
-  {{"index": 5, "title": "...", "date": null, "rank": 3}}
-]
-
-CRITICAL:
-- Never choose a candidate lower in the list if a valid article appears above it.
-- Never invent indices, URLs, or dates.
-- Never reorder based on relevance or recency. Position is the sole ranking rule.
-- Return exactly {max_articles} articles (or fewer if not enough valid articles exist).
-- Never return two results with the same url. If multiple candidates share the same url, treat them as one article and choose only the candidate with the lowest index.
-- All returned items must have distinct indices and distinct urls.
-"""
+    prompt = ARTICLE_SELECTION_PROMPT.format(
+        competitor_name=competitor_name,
+        max_articles=max_articles,
+        candidate_list_json=json.dumps(candidate_list, indent=2)
+    )
 
 
 
