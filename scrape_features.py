@@ -7,7 +7,10 @@ import google.generativeai as genai
 import requests
 from bs4 import BeautifulSoup
 
-from input_config import COMPETITOR_MASTER_LIST
+from input_config import (
+    COMPETITOR_MASTER_LIST, GEMINI_MODEL, HTTP_REQUEST_TIMEOUT,
+    MIN_PAGE_TEXT_LENGTH, MAX_PAGE_TEXT_LENGTH, TEXT_PREVIEW_LENGTH
+)
 from data_models import PageScrapeResult
 
 # Load environment variables
@@ -15,10 +18,11 @@ load_dotenv()
 
 # Initialize Gemini client
 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-model = genai.GenerativeModel('gemini-2.5-flash')
+model = genai.GenerativeModel(GEMINI_MODEL)
 
-min_text_length = 500
-max_text_length = 32000
+# Legacy variable names (kept for reference)
+min_text_length = MIN_PAGE_TEXT_LENGTH
+max_text_length = MAX_PAGE_TEXT_LENGTH
 USER_AGENT = os.getenv("SCRAPER_USER_AGENT", "CompetitorIntelBot/1.0")
 
 
@@ -45,7 +49,7 @@ def robot_checker(url):
     robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
 
     try:
-        resp = requests.get(robots_url, headers={"User-Agent": USER_AGENT}, timeout=10)
+        resp = requests.get(robots_url, headers={"User-Agent": USER_AGENT}, timeout=HTTP_REQUEST_TIMEOUT)
         if resp.status_code == 200:
             rp = urllib.robotparser.RobotFileParser()
             rp.parse(resp.text.splitlines())
@@ -66,7 +70,7 @@ def get_base_domain(url):
 def get_a_tags(url, competitor_name):
     '''Scrapes all links from a page, returns list of (anchor_text, url) tuples.'''
 
-    resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=10)
+    resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=HTTP_REQUEST_TIMEOUT)
     print(f"  [{competitor_name}] HTTP Status: {resp.status_code}")
 
     if resp.status_code == 200:
@@ -174,7 +178,7 @@ def scrape_features(url, competitor_name, service_type):
         )
 
     try:
-        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=10)
+        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=HTTP_REQUEST_TIMEOUT)
         if resp.status_code == 200:
             clean_text = clean_html_to_text(resp.text)
             if len(clean_text) < min_text_length:
@@ -258,7 +262,7 @@ async def process_competitor(competitor):
 
     for page in pages:
         print(f"  [{name}] URL: {page.source_url}")
-        print(f"  [{name}] Text preview: {page.text[:100]}...")
+        print(f"  [{name}] Text preview: {page.text[:TEXT_PREVIEW_LENGTH]}...")
         print()
 
     return {'name': name, 'pages': pages, 'total': total}

@@ -6,7 +6,13 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 import requests
 
-from input_config import KNOWN_ARTICLES, NON_ARTICLE_PATTERNS
+from input_config import (
+    KNOWN_ARTICLES, NON_ARTICLE_PATTERNS,
+    HTTP_REQUEST_TIMEOUT, PLAYWRIGHT_HEADLESS, PLAYWRIGHT_PAGE_LOAD_TIMEOUT,
+    PLAYWRIGHT_WAIT_AFTER_LOAD, PLAYWRIGHT_SCROLL_DELAY, PLAYWRIGHT_FINAL_SCROLL_DELAY,
+    PLAYWRIGHT_LAZY_LOAD_DELAY_1, PLAYWRIGHT_LAZY_LOAD_DELAY_2,
+    MAX_CANDIDATES_FOR_GEMINI
+)
 
 # Load environment variables
 load_dotenv()
@@ -20,7 +26,7 @@ def robot_checker(url):
     robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
 
     try:
-        resp = requests.get(robots_url, headers={"User-Agent": USER_AGENT}, timeout=10)
+        resp = requests.get(robots_url, headers={"User-Agent": USER_AGENT}, timeout=HTTP_REQUEST_TIMEOUT)
         if resp.status_code == 200:
             rp = urllib.robotparser.RobotFileParser()
             rp.parse(resp.text.splitlines())
@@ -124,7 +130,7 @@ async def collect_link_candidates(page: Page, source_url: str, allow_external: b
     # Sort by position (top to bottom, left to right)
     filtered.sort(key=lambda x: (x['y'], x['x']))
 
-    return filtered[:50]
+    return filtered[:MAX_CANDIDATES_FOR_GEMINI]
 
 
 def validate_known_article(competitor_name: str, candidates: list[dict]) -> bool:
@@ -164,26 +170,26 @@ async def process_endpoint(browser, endpoint: dict) -> dict:
             'User-Agent': USER_AGENT
         })
 
-        await page.goto(endpoint['url'], wait_until="domcontentloaded", timeout=60000)
+        await page.goto(endpoint['url'], wait_until="domcontentloaded", timeout=PLAYWRIGHT_PAGE_LOAD_TIMEOUT)
 
         # Wait for dynamic content to load
-        await asyncio.sleep(7)
+        await asyncio.sleep(PLAYWRIGHT_WAIT_AFTER_LOAD)
 
         # Simulate mouse movement to bypass bot detection
         await page.mouse.move(100, 100)
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(PLAYWRIGHT_SCROLL_DELAY)
         await page.mouse.move(300, 200)
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(PLAYWRIGHT_SCROLL_DELAY)
         await page.mouse.move(500, 400)
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(PLAYWRIGHT_SCROLL_DELAY)
 
         # Scroll to trigger lazy-loaded content
         await page.evaluate('window.scrollTo(0, document.body.scrollHeight / 2)')
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(PLAYWRIGHT_LAZY_LOAD_DELAY_1)
         await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(PLAYWRIGHT_LAZY_LOAD_DELAY_2)
         await page.evaluate('window.scrollTo(0, 0)')
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(PLAYWRIGHT_FINAL_SCROLL_DELAY)
 
         # Collect candidates with appropriate external link handling
         allow_external = (endpoint['format'] == 'external_newsroom')
@@ -212,7 +218,7 @@ async def main():
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
-            headless=True,
+            headless=PLAYWRIGHT_HEADLESS,
             args=['--disable-blink-features=AutomationControlled']
         )
 

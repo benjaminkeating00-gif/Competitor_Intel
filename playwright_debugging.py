@@ -2,10 +2,7 @@ from playwright.async_api import async_playwright, Page
 import asyncio
 from urllib.parse import urlparse
 
-from input_config import KNOWN_ARTICLES, ARTICLE_PATTERNS, NON_ARTICLE_PATTERNS
-
-# Set to True to print all link candidates with positions and text (useful for debugging filtering issues)
-DEBUG_NEWS_CANDIDATES = True
+from input_config import KNOWN_ARTICLES, ARTICLE_PATTERNS, NON_ARTICLE_PATTERNS, DEBUG_NEWS_CANDIDATES
 
 
 async def collect_link_candidates(page: Page, source_url: str, allow_external: bool = False) -> list[dict]:

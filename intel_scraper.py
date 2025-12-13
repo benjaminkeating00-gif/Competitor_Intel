@@ -8,7 +8,12 @@ from gemini_article_selector import process_all_endpoints
 from get_latest_news import process_endpoint
 from playwright.async_api import async_playwright
 from data_models import CompetitorIntel
-from input_config import COMPETITOR_MASTER_LIST, NEWS_ENDPOINTS, NON_FEATURE_PATTERNS
+from input_config import (
+    COMPETITOR_MASTER_LIST, NEWS_ENDPOINTS, NON_FEATURE_PATTERNS,
+    GEMINI_MODEL, MAX_ARTICLES_PER_COMPETITOR, MAX_PAGE_SUMMARY_INPUT_LENGTH,
+    PLAYWRIGHT_HEADLESS, HIDDENLAYER_DELAY, OUTPUT_FOLDER,
+    GEMINI_JSON_MODE_CONFIG
+)
 from scrape_features import scrape_all_feature_pages
 from datetime import datetime
 
@@ -22,7 +27,7 @@ async def _collect_news_candidates(endpoint):
     """Helper function to collect news candidates with Playwright."""
     async with async_playwright() as p:
         browser = await p.chromium.launch(
-            headless=True,
+            headless=PLAYWRIGHT_HEADLESS,
             args=['--disable-blink-features=AutomationControlled']
         )
 
@@ -56,7 +61,7 @@ async def get_latest_news(news_endpoint: dict):
         )
 
     # Process with Gemini selector
-    gemini_results = await process_all_endpoints([playwright_result], max_articles=3)
+    gemini_results = await process_all_endpoints([playwright_result], max_articles=MAX_ARTICLES_PER_COMPETITOR)
 
     return gemini_results[0]
 
@@ -112,12 +117,12 @@ Strict requirements:
 - If the page describes multiple components, capture the most central ones only.
 
 HTML Content (from {page.source_url}):
-{page.text[:8000]}
+{page.text[:MAX_PAGE_SUMMARY_INPUT_LENGTH]}
 
 Provide ONLY the summary. No preamble.
 """
 
-    model = genai.GenerativeModel('gemini-2.5-flash')
+    model = genai.GenerativeModel(GEMINI_MODEL)
     response = await asyncio.to_thread(model.generate_content, prompt)
 
     return response.text.strip()
@@ -221,8 +226,8 @@ Fill in the following fields for a CompetitorIntel object:
 
 
     model = genai.GenerativeModel(
-        'gemini-2.5-flash',
-        generation_config={"response_mime_type": "application/json", "response_schema": CompetitorIntel}
+        GEMINI_MODEL,
+        generation_config={**GEMINI_JSON_MODE_CONFIG, "response_schema": CompetitorIntel}
     )
 
     response = await asyncio.to_thread(model.generate_content, prompt)
@@ -283,7 +288,7 @@ Output ONLY the Markdown table.
 
 """
 
-    model = genai.GenerativeModel('gemini-2.5-flash')
+    model = genai.GenerativeModel(GEMINI_MODEL)
     response = await asyncio.to_thread(model.generate_content, prompt)
 
     return response.text.strip()
@@ -338,7 +343,7 @@ async def build_all_competitor_intel():
     # Process HiddenLayer first with delay
     if hiddenlayer:
         print(f"Processing HiddenLayer separately first...")
-        await asyncio.sleep(2)
+        await asyncio.sleep(HIDDENLAYER_DELAY)
         hiddenlayer_result = await process_single_competitor(hiddenlayer)
         results.append(hiddenlayer_result)
 
@@ -349,12 +354,11 @@ async def build_all_competitor_intel():
     results.extend(other_results)
 
     # Create output folder if it doesn't exist
-    output_folder = 'json_output'
-    os.makedirs(output_folder, exist_ok=True)
+    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
 
     # Write to JSON with timestamp in the output folder
     timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-    output_file = os.path.join(output_folder, f'competitor_intel_{timestamp}.json')
+    output_file = os.path.join(OUTPUT_FOLDER, f'competitor_intel_{timestamp}.json')
     with open(output_file, 'w') as f:
         json.dump([intel.model_dump() for intel in results], f, indent=2)
 

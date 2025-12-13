@@ -6,21 +6,24 @@ from dotenv import load_dotenv
 import google.generativeai as genai
 
 from data_models import NewsArticle, CompetitorNewsResult
-from input_config import COMPETITOR_MASTER_LIST
+from input_config import (
+    COMPETITOR_MASTER_LIST, GEMINI_MODEL, MAX_ARTICLES_PER_COMPETITOR,
+    MAX_CANDIDATES_FOR_GEMINI, CANDIDATE_TEXT_PREVIEW_LENGTH
+)
 
 # Load environment variables
 load_dotenv()
 
 # Initialize Gemini client
 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-model = genai.GenerativeModel('gemini-2.5-flash')
+model = genai.GenerativeModel(GEMINI_MODEL)
 
 # Create service type lookup from COMPETITOR_MASTER_LIST
 SERVICE_TYPE_LOOKUP = {comp['name']: comp['service_type'] for comp in COMPETITOR_MASTER_LIST}
 
 
 def select_articles_with_gemini(competitor_name: str, service_type: str, endpoint_url: str,
-                                  candidates: list[dict], max_articles: int = 3) -> list[NewsArticle]:
+                                  candidates: list[dict], max_articles: int = MAX_ARTICLES_PER_COMPETITOR) -> list[NewsArticle]:
     """
     Use Gemini to intelligently select the top N most recent news articles from candidates.
 
@@ -44,11 +47,11 @@ def select_articles_with_gemini(competitor_name: str, service_type: str, endpoin
 
     # Format candidates for Gemini (compact, JSON-friendly)
     candidate_list = []
-    for i, candidate in enumerate(candidates[:50], 1):  # Limit to top 50 by position
+    for i, candidate in enumerate(candidates[:MAX_CANDIDATES_FOR_GEMINI], 1):
         candidate_list.append({
             "index": i,
             "url": candidate['url'],
-            "text": candidate['text'][:100] if candidate['text'] else "[no text]"
+            "text": candidate['text'][:CANDIDATE_TEXT_PREVIEW_LENGTH] if candidate['text'] else "[no text]"
         })
 
     prompt = f"""You are analyzing a news/blog listing page for {competitor_name}.
@@ -177,7 +180,7 @@ CRITICAL:
         return []
 
 
-async def process_all_endpoints(playwright_results: list[dict], max_articles: int = 3) -> list[CompetitorNewsResult]:
+async def process_all_endpoints(playwright_results: list[dict], max_articles: int = MAX_ARTICLES_PER_COMPETITOR) -> list[CompetitorNewsResult]:
     """
     Process all Playwright collector results with Gemini article selection (in parallel).
 
@@ -259,7 +262,7 @@ async def main():
     print("STEP 2: Selecting articles with Gemini (parallel)")
     print("="*80)
 
-    gemini_results = await process_all_endpoints(playwright_results, max_articles=3)
+    gemini_results = await process_all_endpoints(playwright_results, max_articles=MAX_ARTICLES_PER_COMPETITOR)
 
     print("\n" + "="*80)
     print("FINAL SUMMARY")
