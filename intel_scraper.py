@@ -1,7 +1,6 @@
 import asyncio
 import os
 import json
-import re
 from dotenv import load_dotenv
 import google.generativeai as genai
 
@@ -367,17 +366,6 @@ async def build_all_competitor_intel():
 
 async def main():
     results, json_file = await build_all_competitor_intel()
-    # markdown_report = await generate_final_markdown_report(results)
-
-    # # Write markdown with timestamp
-    # timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-    # markdown_file = f'competitor_intel_report_{timestamp}.md'
-    # with open(markdown_file, 'w') as f:
-    #     f.write(markdown_report)
-
-    # print(f"\n{'='*80}")
-    # print(f"Markdown report written to {markdown_file}")
-    # print(markdown_report)
 
 
 if __name__ == "__main__":
