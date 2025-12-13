@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Bash(python intel_scraper.py:*)"
+      "Bash(python intel_scraper.py:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)"
     ],
     "deny": [],
     "ask": []
