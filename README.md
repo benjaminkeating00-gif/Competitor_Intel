@@ -16,7 +16,10 @@ Automated competitive intelligence gathering using Playwright and Gemini AI.
    # Edit .env and add your GEMINI_API_KEY
    ```
 
-3. Configure competitors in `input_config.py`
+3. Review and customize competitors in `input_config.py`
+   - Competitor list and news endpoints are already configured
+   - Modify `COMPETITOR_MASTER_LIST` to add/remove competitors
+   - Update system parameters in the configuration section as needed
 
 ## Usage
 
